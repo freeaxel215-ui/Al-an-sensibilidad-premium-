@@ -7,14 +7,16 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   User as UserIcon, Copy, Check, ShieldCheck, Sparkles, BarChart2, Star, 
-  Trash2, ExternalLink, Calendar, Award, Edit3, Image
+  Trash2, ExternalLink, Calendar, Award, Edit3, Image, Mail, Lock, 
+  LogIn, UserPlus, Gift, Send, LogOut, CheckSquare
 } from 'lucide-react';
-import { User, Sensitivity } from '../types';
+import { User, Sensitivity, SimulatedUser } from '../types';
 import { sounds } from './SoundEffects';
 
 interface ProfileScreenProps {
   user: User;
   onUpdateUser: (updated: Partial<User>) => void;
+  onSetUser: (user: User) => void;
   favorites: Sensitivity[];
   onToggleFavorite: (id: string) => void;
   onDeleteSensitivity: (id: string) => void;
@@ -34,6 +36,7 @@ const PRESET_AVATARS = [
 export default function ProfileScreen({
   user,
   onUpdateUser,
+  onSetUser,
   favorites,
   onToggleFavorite,
   onDeleteSensitivity,
@@ -44,6 +47,17 @@ export default function ProfileScreen({
   const [nameInput, setNameInput] = useState(user.name);
   const [copied, setCopied] = useState(false);
   const [showAvatarSelector, setShowAvatarSelector] = useState(false);
+
+  // Authentication State
+  const [showAuthForm, setShowAuthForm] = useState(false);
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [isSignUp, setIsSignUp] = useState(false);
+
+  // Gifting State
+  const [showGiftPanel, setShowGiftPanel] = useState(false);
+  const [giftRecipient, setGiftRecipient] = useState('');
+  const [giftAmount, setGiftAmount] = useState<number>(50);
 
   const handleCopyId = () => {
     sounds.playClick();
@@ -60,6 +74,17 @@ export default function ProfileScreen({
       onUpdateUser({ name: nameInput.trim() });
       setIsEditingName(false);
       onAddNotification("Nombre de usuario guardado", "success");
+
+      // Update registered accounts list in localStorage if logged in
+      if (user.email) {
+        const stored = localStorage.getItem('asl_registered_accounts');
+        const accounts = stored ? JSON.parse(stored) : [];
+        const index = accounts.findIndex((acc: any) => acc.email.toLowerCase() === user.email?.toLowerCase());
+        if (index !== -1) {
+          accounts[index].user.name = nameInput.trim();
+          localStorage.setItem('asl_registered_accounts', JSON.stringify(accounts));
+        }
+      }
     }
   };
 
@@ -68,6 +93,189 @@ export default function ProfileScreen({
     onUpdateUser({ avatarUrl: url });
     setShowAvatarSelector(false);
     onAddNotification("Avatar de perfil actualizado", "success");
+
+    // Update registered accounts list in localStorage if logged in
+    if (user.email) {
+      const stored = localStorage.getItem('asl_registered_accounts');
+      const accounts = stored ? JSON.parse(stored) : [];
+      const index = accounts.findIndex((acc: any) => acc.email.toLowerCase() === user.email?.toLowerCase());
+      if (index !== -1) {
+        accounts[index].user.avatarUrl = url;
+        localStorage.setItem('asl_registered_accounts', JSON.stringify(accounts));
+      }
+    }
+  };
+
+  // Login & Registration Handler
+  const handleAuthSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!authEmail || !authPassword) {
+      sounds.playError();
+      onAddNotification("Por favor, llena todos los campos", "warning");
+      return;
+    }
+
+    const stored = localStorage.getItem('asl_registered_accounts');
+    const accounts = stored ? JSON.parse(stored) : [];
+
+    if (isSignUp) {
+      // Check if account already exists
+      const exists = accounts.some((acc: any) => acc.email.toLowerCase() === authEmail.toLowerCase());
+      if (exists) {
+        sounds.playError();
+        onAddNotification("El correo electrónico ya está registrado", "warning");
+        return;
+      }
+
+      // Create new unique user credentials
+      const prefix = authEmail.split('@')[0].substring(0, 8).toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const uniqueId = `ASL-${Math.floor(Math.random() * 899999 + 100000)}-${prefix || 'US'}`;
+
+      const newUserObj: User = {
+        name: prefix || 'JUGADOR',
+        uniqueId: uniqueId,
+        coins: 500,
+        level: 1,
+        experience: 0,
+        xpToNextLevel: 100,
+        sensitivitiesCount: 0,
+        avatarUrl: PRESET_AVATARS[0],
+        isSuspended: false,
+        email: authEmail,
+        password: authPassword
+      };
+
+      accounts.push({ email: authEmail, password: authPassword, user: newUserObj });
+      localStorage.setItem('asl_registered_accounts', JSON.stringify(accounts));
+      
+      sounds.playSuccess();
+      onSetUser(newUserObj);
+      onAddNotification("¡Cuenta militar creada con éxito! +500 Coins", "success");
+      setShowAuthForm(false);
+      setAuthEmail('');
+      setAuthPassword('');
+    } else {
+      // Find matching user credentials
+      const account = accounts.find(
+        (acc: any) => acc.email.toLowerCase() === authEmail.toLowerCase() && acc.password === authPassword
+      );
+
+      if (!account) {
+        sounds.playError();
+        onAddNotification("Credenciales incorrectas", "warning");
+        return;
+      }
+
+      sounds.playSuccess();
+      onSetUser(account.user);
+      onAddNotification(`Sesión iniciada como ${account.user.name}`, "success");
+      setShowAuthForm(false);
+      setAuthEmail('');
+      setAuthPassword('');
+    }
+  };
+
+  // Log Out Handler
+  const handleLogOut = () => {
+    sounds.playError();
+    // Revert to temporary unique guest profile
+    const randNum = Math.floor(Math.random() * 8999 + 1000);
+    const guestUser: User = {
+      name: `INVASOR_${randNum}`,
+      uniqueId: `ASL-${Math.floor(Math.random() * 899999 + 100000)}-IV`,
+      coins: 500,
+      level: 1,
+      experience: 0,
+      xpToNextLevel: 100,
+      sensitivitiesCount: 0,
+      avatarUrl: PRESET_AVATARS[0],
+      isSuspended: false
+    };
+
+    onSetUser(guestUser);
+    onAddNotification("Sesión militar cerrada", "info");
+  };
+
+  // Gift Coins Handler
+  const handleGiftSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = giftRecipient.trim();
+    if (!target) {
+      sounds.playError();
+      onAddNotification("Escribe un ID o Nombre válido", "warning");
+      return;
+    }
+
+    if (giftAmount <= 0) {
+      sounds.playError();
+      onAddNotification("Cantidad de coins inválida", "warning");
+      return;
+    }
+
+    if (user.coins < giftAmount) {
+      sounds.playError();
+      onAddNotification("Coins insuficientes para este regalo", "warning");
+      return;
+    }
+
+    // Deduct coins from user
+    const updatedUserCoins = user.coins - giftAmount;
+    onUpdateUser({ coins: updatedUserCoins });
+
+    // Update registered list if logged in
+    if (user.email) {
+      const stored = localStorage.getItem('asl_registered_accounts');
+      const accounts = stored ? JSON.parse(stored) : [];
+      const index = accounts.findIndex((acc: any) => acc.email.toLowerCase() === user.email?.toLowerCase());
+      if (index !== -1) {
+        accounts[index].user.coins = updatedUserCoins;
+        localStorage.setItem('asl_registered_accounts', JSON.stringify(accounts));
+      }
+    }
+
+    // Now search for recipient to add coins to:
+    // Option A: Active simulated users (bots)
+    const storedSim = localStorage.getItem('asl_simulated_users_v2');
+    let sims: SimulatedUser[] = storedSim ? JSON.parse(storedSim) : [];
+    const simIndex = sims.findIndex(
+      s => s.id.toLowerCase() === target.toLowerCase() || s.name.toLowerCase() === target.toLowerCase()
+    );
+
+    if (simIndex !== -1) {
+      sims[simIndex].coins += giftAmount;
+      if (!sims[simIndex].activityHistory) sims[simIndex].activityHistory = [];
+      sims[simIndex].activityHistory.unshift(`Recibió un regalo de ${giftAmount} Coins de ${user.name}`);
+      localStorage.setItem('asl_simulated_users_v2', JSON.stringify(sims));
+
+      sounds.playSuccess();
+      onAddNotification(`¡Regalo de ${giftAmount} Coins enviado a bot ${sims[simIndex].name}!`, "coins");
+      setGiftRecipient('');
+      setShowGiftPanel(false);
+      return;
+    }
+
+    // Option B: Registered accounts
+    const storedAccounts = localStorage.getItem('asl_registered_accounts');
+    const accounts = storedAccounts ? JSON.parse(storedAccounts) : [];
+    const accIndex = accounts.findIndex(
+      (acc: any) => acc.user.uniqueId.toLowerCase() === target.toLowerCase() || acc.user.name.toLowerCase() === target.toLowerCase()
+    );
+
+    if (accIndex !== -1) {
+      accounts[accIndex].user.coins += giftAmount;
+      localStorage.setItem('asl_registered_accounts', JSON.stringify(accounts));
+
+      sounds.playSuccess();
+      onAddNotification(`¡Regalo de ${giftAmount} Coins enviado a militar ${accounts[accIndex].user.name}!`, "coins");
+      setGiftRecipient('');
+      setShowGiftPanel(false);
+      return;
+    }
+
+    // recipient not found, but we refund the coins!
+    onUpdateUser({ coins: user.coins }); // refund
+    sounds.playError();
+    onAddNotification(`ID o Militar "${target}" no encontrado. Transacción cancelada.`, "warning");
   };
 
   // XP ratio
@@ -195,6 +403,160 @@ export default function ProfileScreen({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* EMAIL & PASSWORD LOGIN SECTOR */}
+      <div className="bg-white/[0.01] border border-white/5 rounded-3xl p-3.5 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center space-x-1.5">
+            <ShieldCheck size={14} className="text-cyan-400" />
+            <span className="text-[10px] font-mono uppercase tracking-wider text-white">
+              {user.email ? '✓ CUENTA MILITAR VINCULADA' : '🔒 CUENTA MILITAR'}
+            </span>
+          </div>
+          {user.email ? (
+            <button 
+              onClick={handleLogOut}
+              className="px-2 py-0.5 border border-rose-500/30 hover:border-rose-500 rounded text-[9px] text-rose-400 hover:text-white transition-all font-mono flex items-center space-x-1 cursor-pointer"
+            >
+              <LogOut size={10} />
+              <span>LOGOUT</span>
+            </button>
+          ) : (
+            <button 
+              onClick={() => { sounds.playClick(); setShowAuthForm(!showAuthForm); }}
+              className="px-2.5 py-1 bg-cyan-500 text-black font-sans font-black text-[9px] rounded-lg tracking-wider hover:bg-cyan-400 transition-colors cursor-pointer"
+            >
+              {showAuthForm ? 'OCULTAR' : 'INGRESAR'}
+            </button>
+          )}
+        </div>
+
+        {user.email && (
+          <div className="bg-white/[0.01] border border-cyan-500/15 p-2 rounded-xl text-[10px] font-mono text-gray-400 space-y-0.5">
+            <p>Correo: <span className="text-white">{user.email}</span></p>
+            <p>Estado de cuenta: <span className="text-green-400">Verificado</span></p>
+          </div>
+        )}
+
+        <AnimatePresence>
+          {showAuthForm && !user.email && (
+            <motion.form 
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              onSubmit={handleAuthSubmit}
+              className="space-y-3 pt-2 overflow-hidden"
+            >
+              <div className="space-y-2">
+                <div className="relative">
+                  <Mail size={12} className="absolute left-2.5 top-2.5 text-gray-500" />
+                  <input 
+                    type="email"
+                    placeholder="Correo militar (email)"
+                    value={authEmail}
+                    onChange={e => setAuthEmail(e.target.value)}
+                    className="w-full bg-black/50 border border-white/10 rounded-xl py-2 pl-8 pr-3 text-[11px] text-white font-mono focus:outline-none focus:border-cyan-500 placeholder-gray-600"
+                  />
+                </div>
+                <div className="relative">
+                  <Lock size={12} className="absolute left-2.5 top-2.5 text-gray-500" />
+                  <input 
+                    type="password"
+                    placeholder="Contraseña"
+                    value={authPassword}
+                    onChange={e => setAuthPassword(e.target.value)}
+                    className="w-full bg-black/50 border border-white/10 rounded-xl py-2 pl-8 pr-3 text-[11px] text-white font-mono focus:outline-none focus:border-cyan-500 placeholder-gray-600"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-[10px] font-mono text-gray-500">
+                <button 
+                  type="button" 
+                  onClick={() => setIsSignUp(!isSignUp)}
+                  className="text-cyan-400 underline cursor-pointer"
+                >
+                  {isSignUp ? '¿Ya tienes cuenta? Iniciar Sesión' : '¿No tienes cuenta? Registrarse'}
+                </button>
+              </div>
+
+              <button 
+                type="submit"
+                className="w-full py-2 bg-gradient-to-r from-cyan-500 to-purple-500 text-black font-sans font-black text-xs uppercase tracking-widest rounded-xl hover:opacity-90 transition-opacity flex items-center justify-center space-x-1.5 cursor-pointer"
+              >
+                {isSignUp ? <UserPlus size={14} /> : <LogIn size={14} />}
+                <span>{isSignUp ? 'REGISTRARME AHORA' : 'CONECTAR DISPOSITIVO'}</span>
+              </button>
+            </motion.form>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* GIFT SYSTEM (REGALAR MONEDAS) */}
+      <div className="bg-white/[0.01] border border-white/5 rounded-3xl p-3.5 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center space-x-1.5">
+            <Gift size={14} className="text-purple-400" />
+            <span className="text-[10px] font-mono uppercase tracking-wider text-white">
+              SISTEMA DE TRANSFERENCIA (REGALAR)
+            </span>
+          </div>
+          <button 
+            onClick={() => { sounds.playClick(); setShowGiftPanel(!showGiftPanel); }}
+            className="px-2.5 py-1 bg-purple-600 hover:bg-purple-500 text-white font-sans font-black text-[9px] rounded-lg tracking-wider transition-colors cursor-pointer"
+          >
+            {showGiftPanel ? 'OCULTAR' : 'REGALAR'}
+          </button>
+        </div>
+
+        <p className="text-[9px] text-gray-500 font-sans leading-relaxed uppercase">
+          Envía monedas de forma segura a cualquier jugador o bot registrado en el sistema usando su ID único o su Nombre Militar.
+        </p>
+
+        <AnimatePresence>
+          {showGiftPanel && (
+            <motion.form 
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              onSubmit={handleGiftSubmit}
+              className="space-y-3 pt-2 overflow-hidden"
+            >
+              <div className="space-y-2">
+                <div>
+                  <label className="text-[8px] text-gray-500 font-mono block mb-1 uppercase">ID único del Destinatario (ej. ASL-...) o Nombre:</label>
+                  <input 
+                    type="text"
+                    placeholder="Escribe ID o Nombre del militar/bot"
+                    value={giftRecipient}
+                    onChange={e => setGiftRecipient(e.target.value)}
+                    className="w-full bg-black/50 border border-white/10 rounded-xl py-2 px-3 text-[11px] text-white font-mono focus:outline-none focus:border-purple-500 placeholder-gray-600"
+                  />
+                </div>
+                <div>
+                  <label className="text-[8px] text-gray-500 font-mono block mb-1 uppercase">Cantidad de Coins a Enviar:</label>
+                  <input 
+                    type="number"
+                    min={1}
+                    max={user.coins}
+                    value={giftAmount}
+                    onChange={e => setGiftAmount(Number(e.target.value))}
+                    className="w-full bg-black/50 border border-white/10 rounded-xl py-2 px-3 text-[11px] text-white font-mono focus:outline-none focus:border-purple-500"
+                  />
+                </div>
+              </div>
+
+              <button 
+                type="submit"
+                className="w-full py-2 bg-gradient-to-r from-purple-500 to-indigo-600 text-white font-sans font-black text-xs uppercase tracking-widest rounded-xl hover:opacity-90 transition-opacity flex items-center justify-center space-x-1.5 cursor-pointer"
+              >
+                <Send size={13} />
+                <span>ENVIAR REGALO SEGURO</span>
+              </button>
+            </motion.form>
+          )}
+        </AnimatePresence>
+      </div>
 
       {/* Grid Player Statistics */}
       <div className="grid grid-cols-2 gap-2.5">

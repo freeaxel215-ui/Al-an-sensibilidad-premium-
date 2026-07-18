@@ -10,7 +10,7 @@ import {
   Settings, User as UserIcon, Calendar, Info, Volume2, ShieldAlert, Lock, AlertTriangle, ShieldCheck
 } from 'lucide-react';
 
-import { User, Sensitivity, Mission, AdminSettings, Toast } from './types';
+import { User, Sensitivity, Mission, AdminSettings, Toast, SimulatedUser } from './types';
 import BackgroundParticles from './components/BackgroundParticles';
 import { sounds } from './components/SoundEffects';
 import MainHeader from './components/MainHeader';
@@ -206,6 +206,147 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('asl_active_lab', activeLab);
   }, [activeLab]);
+
+  // Auto-Admin Bot Background Engine
+  useEffect(() => {
+    const runBotCycle = () => {
+      const savedBot = localStorage.getItem('asl_admin_bot_settings');
+      const botSettings = savedBot ? JSON.parse(savedBot) : {
+        isActive: true,
+        autoMaintenance: true,
+        autoEvents: true,
+        autoSensitivity: true,
+        autoGiveaway: true,
+        botName: 'Goliath-v4',
+        avatarColor: 'from-cyan-500 to-purple-500',
+      };
+
+      if (!botSettings.isActive) return;
+
+      const tasks = [];
+      if (botSettings.autoMaintenance) tasks.push('maintenance');
+      if (botSettings.autoEvents) tasks.push('events');
+      if (botSettings.autoSensitivity) tasks.push('sensitivity');
+      if (botSettings.autoGiveaway) tasks.push('giveaway');
+
+      if (tasks.length === 0) return;
+
+      // Select random enabled task
+      const chosenTask = tasks[Math.floor(Math.random() * tasks.length)];
+      const stamp = new Date().toLocaleTimeString();
+      let logMsg = '';
+
+      if (chosenTask === 'maintenance') {
+        logMsg = `🔧 [${stamp}] ${botSettings.botName} ejecutó mantenimiento de servidor. Logs optimizados y caché de calibraciones liberada.`;
+        addNotification(`🔧 ${botSettings.botName}: Mantenimiento de servidor completado con éxito.`, "info");
+      } 
+      else if (chosenTask === 'events') {
+        const eventsPool = [
+          { title: 'Asalto Crítico Goliath', description: 'Duplica recompensas en el laboratorio de velocidad.', rewardCoins: 150, duration: 'Termina hoy' },
+          { title: 'Lluvia de Diamantes Bot', description: 'Otorga bono de XP en misiones de calibración diaria.', rewardCoins: 200, duration: 'Termina hoy' },
+          { title: 'Calibración Express Aleatoria', description: 'Reducción del costo de generación en un 50%.', rewardCoins: 100, duration: 'Termina hoy' },
+          { title: 'Sorteo de Oro Goliath', description: 'Otorga regalo sorpresa especial a usuarios activos.', rewardCoins: 250, duration: 'Termina hoy' }
+        ];
+        const randomEv = eventsPool[Math.floor(Math.random() * eventsPool.length)];
+        const newEvent = {
+          id: `ev-bot-${Date.now()}`,
+          title: randomEv.title,
+          description: randomEv.description,
+          type: 'daily' as const,
+          duration: randomEv.duration,
+          active: true,
+          rewardCoins: randomEv.rewardCoins,
+          startDate: new Date().toLocaleDateString(),
+          endDate: new Date().toLocaleDateString()
+        };
+
+        setAdminSettings(prev => {
+          const updatedEvents = [newEvent, ...prev.events.filter(e => !e.id.startsWith('ev-bot-')).slice(0, 4)];
+          return {
+            ...prev,
+            events: updatedEvents
+          };
+        });
+
+        logMsg = `📅 [${stamp}] ${botSettings.botName} programó y activó un nuevo evento diario: "${randomEv.title}".`;
+        addNotification(`📅 ${botSettings.botName}: Nuevo evento diario activado con éxito.`, "success");
+      }
+      else if (chosenTask === 'sensitivity') {
+        setAdminSettings(prev => {
+          const updatedCategories = { ...prev.categories };
+          const tweak = () => Math.floor(Math.random() * 21) - 10; // -10 to +10
+          
+          updatedCategories.baja = {
+            ...updatedCategories.baja,
+            minVal: Math.max(10, updatedCategories.baja.minVal + tweak()),
+            maxVal: Math.min(100, updatedCategories.baja.maxVal + tweak())
+          };
+          updatedCategories.media = {
+            ...updatedCategories.media,
+            minVal: Math.max(40, updatedCategories.media.minVal + tweak()),
+            maxVal: Math.min(100, updatedCategories.media.maxVal + tweak())
+          };
+          updatedCategories.alta = {
+            ...updatedCategories.alta,
+            minVal: Math.max(60, updatedCategories.alta.minVal + tweak()),
+            maxVal: Math.min(100, updatedCategories.alta.maxVal + tweak())
+          };
+
+          return {
+            ...prev,
+            categories: updatedCategories
+          };
+        });
+
+        logMsg = `⚙️ [${stamp}] ${botSettings.botName} actualizó rangos de sensibilidad aleatoriamente (Categorías calibradas).`;
+        addNotification(`⚙️ ${botSettings.botName}: Sensibilidades actualizadas aleatoriamente (Cada 30 min).`, "info");
+      }
+      else if (chosenTask === 'giveaway') {
+        const giftAmount = Math.floor(Math.random() * 151) + 100; // 100 to 250 coins
+        const storedSims = localStorage.getItem('asl_simulated_users_v2');
+        let sims: SimulatedUser[] = storedSims ? JSON.parse(storedSims) : [];
+        
+        const roll = Math.random();
+        if (roll < 0.3 || sims.length === 0) {
+          setUser(prev => {
+            const updated = { ...prev, coins: prev.coins + giftAmount };
+            if (prev.email) {
+              const storedAc = localStorage.getItem('asl_registered_accounts');
+              const accounts = storedAc ? JSON.parse(storedAc) : [];
+              const idx = accounts.findIndex((a: any) => a.email.toLowerCase() === prev.email?.toLowerCase());
+              if (idx !== -1) {
+                accounts[idx].user.coins = updated.coins;
+                localStorage.setItem('asl_registered_accounts', JSON.stringify(accounts));
+              }
+            }
+            return updated;
+          });
+          logMsg = `🎁 [${stamp}] ${botSettings.botName} regaló ${giftAmount} Coins al usuario principal (${user.name}).`;
+          addNotification(`🎁 ${botSettings.botName}: Te ha regalado ${giftAmount} Coins sorpresa.`, "coins");
+        } else {
+          const randIdx = Math.floor(Math.random() * sims.length);
+          const botTarget = sims[randIdx];
+          
+          sims[randIdx].coins += giftAmount;
+          if (!sims[randIdx].activityHistory) sims[randIdx].activityHistory = [];
+          sims[randIdx].activityHistory.unshift(`Recibió un regalo de ${giftAmount} Coins de Goliath-v4`);
+          localStorage.setItem('asl_simulated_users_v2', JSON.stringify(sims));
+
+          logMsg = `🎁 [${stamp}] ${botSettings.botName} regaló ${giftAmount} Coins al bot "${botTarget.name}".`;
+          addNotification(`🎁 ${botSettings.botName}: Regaló ${giftAmount} Coins sorpresa a ${botTarget.name}.`, "coins");
+        }
+      }
+
+      const savedLogs = localStorage.getItem('asl_admin_bot_logs');
+      const botLogs = savedLogs ? JSON.parse(savedLogs) : [];
+      const updatedLogs = [logMsg, ...botLogs.slice(0, 49)];
+      localStorage.setItem('asl_admin_bot_logs', JSON.stringify(updatedLogs));
+    };
+
+    // Run every 45 seconds for active background simulation
+    const intervalId = setInterval(runBotCycle, 45000);
+    return () => clearInterval(intervalId);
+  }, [user.name]);
 
   // Synchronise mission states on changes
   useEffect(() => {
@@ -565,6 +706,7 @@ export default function App() {
                 <ProfileScreen
                   user={user}
                   onUpdateUser={handleUpdateUser}
+                  onSetUser={setUser}
                   favorites={favoriteSensitivities}
                   onToggleFavorite={handleToggleFavorite}
                   onDeleteSensitivity={handleDeleteSensitivity}

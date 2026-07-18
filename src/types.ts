@@ -34,6 +34,8 @@ export interface User {
   avatarUrl: string;
   isSuspended: boolean;
   deviceSelected?: string; // currently selected device
+  email?: string;
+  password?: string;
 }
 
 export interface Mission {

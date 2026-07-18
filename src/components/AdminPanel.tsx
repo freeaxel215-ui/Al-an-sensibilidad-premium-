@@ -9,7 +9,7 @@ import {
   Lock, Settings, ShieldAlert, Award, TrendingUp, Users, DollarSign, Zap,
   X, Search, Ban, CheckCircle, RefreshCw, Send, AlertTriangle, Eye, ArrowUpRight, 
   Volume2, Trash2, Plus, Edit2, Calendar, HardDrive, Smartphone, Tablet, Activity,
-  Percent, Grid, Play, ToggleLeft, ToggleRight, Check, Coins
+  Percent, Grid, Play, ToggleLeft, ToggleRight, Check, Coins, Cpu
 } from 'lucide-react';
 import { Sensitivity, User, SimulatedUser, AdminSettings, AdminStats, DeviceBrand, GenCategory, AdminLabConfig, Event } from '../types';
 import { sounds } from './SoundEffects';
@@ -54,7 +54,7 @@ export default function AdminPanel({
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [pin, setPin] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
-  const [activeTab, setActiveTab] = useState<'stats' | 'users' | 'coins' | 'generator' | 'devices' | 'events' | 'labs' | 'config'>('stats');
+  const [activeTab, setActiveTab] = useState<'stats' | 'users' | 'coins' | 'generator' | 'devices' | 'events' | 'labs' | 'config' | 'bot'>('stats');
   
   // Simulated users state
   const [simulatedUsers, setSimulatedUsers] = useState<SimulatedUser[]>(() => {
@@ -111,10 +111,113 @@ export default function AdminPanel({
   const [searchQuery, setSearchQuery] = useState('');
   const [liveLogs, setLiveLogs] = useState<string[]>([]);
 
+  // Auto-Admin Bot states
+  const [botSettings, setBotSettings] = useState(() => {
+    const saved = localStorage.getItem('asl_admin_bot_settings');
+    return saved ? JSON.parse(saved) : {
+      isActive: true,
+      autoMaintenance: true,
+      autoEvents: true,
+      autoSensitivity: true,
+      autoGiveaway: true,
+      botName: 'Goliath-v4',
+      avatarColor: 'from-cyan-500 to-purple-500',
+    };
+  });
+
+  const [botLogs, setBotLogs] = useState<string[]>(() => {
+    const saved = localStorage.getItem('asl_admin_bot_logs');
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  // Sync state changes with localStorage
+  useEffect(() => {
+    localStorage.setItem('asl_admin_bot_settings', JSON.stringify(botSettings));
+  }, [botSettings]);
+
+  // Periodic listener to sync logs in UI
+  useEffect(() => {
+    if (activeTab !== 'bot') return;
+    const interval = setInterval(() => {
+      const saved = localStorage.getItem('asl_admin_bot_logs');
+      if (saved) {
+        setBotLogs(JSON.parse(saved));
+      }
+    }, 1500);
+    return () => clearInterval(interval);
+  }, [activeTab]);
+
   // Sync state changes with localStorage
   useEffect(() => {
     localStorage.setItem('asl_simulated_users_v2', JSON.stringify(simulatedUsers));
   }, [simulatedUsers]);
+
+  // Automatically generate and add a simulated user if a specific ID or name is searched but not found
+  useEffect(() => {
+    const query = searchQuery.trim();
+    if (query.length >= 3) {
+      const handler = setTimeout(() => {
+        const normalizedQuery = query.toLowerCase();
+        
+        let hasSimulatedMatch = false;
+        setSimulatedUsers(prev => {
+          hasSimulatedMatch = prev.some(u => 
+            u.name.toLowerCase().includes(normalizedQuery) ||
+            u.id.toLowerCase().includes(normalizedQuery) ||
+            normalizedQuery.includes(u.name.toLowerCase()) ||
+            normalizedQuery.includes(u.id.toLowerCase())
+          );
+          return prev;
+        });
+        
+        const hasMainMatch = user.name.toLowerCase().includes(normalizedQuery) || 
+                             user.uniqueId.toLowerCase().includes(normalizedQuery) ||
+                             normalizedQuery.includes(user.name.toLowerCase()) ||
+                             normalizedQuery.includes(user.uniqueId.toLowerCase());
+
+        if (!hasSimulatedMatch && !hasMainMatch) {
+          const isIdQuery = normalizedQuery.startsWith('sim-') || (normalizedQuery.startsWith('asl-') && normalizedQuery.split('-').length >= 2);
+          
+          const newUserId = isIdQuery ? query : `sim-${Math.floor(Math.random() * 9000 + 1000)}`;
+          const newUserName = isIdQuery ? `Jugador_${Math.floor(Math.random() * 900 + 100)}` : query;
+          
+          const devices = ['iPad Pro M4', 'iPhone 15 Pro', 'Galaxy S24 Ultra', 'POCO F6 Pro', 'Xiaomi 14 Ultra', 'OnePlus 12', 'ROG Phone 8'];
+          const colors = [
+            'from-pink-500 to-rose-500', 
+            'from-blue-500 to-cyan-500', 
+            'from-purple-500 to-indigo-500', 
+            'from-amber-500 to-yellow-500', 
+            'from-teal-500 to-emerald-500', 
+            'from-red-500 to-orange-500'
+          ];
+
+          const newUser: SimulatedUser = {
+            id: newUserId,
+            name: newUserName,
+            device: devices[Math.floor(Math.random() * devices.length)],
+            status: 'online',
+            activity: 'Generando Sensibilidad',
+            avatarColor: colors[Math.floor(Math.random() * colors.length)],
+            coins: 500,
+            level: Math.floor(Math.random() * 40) + 1,
+            experience: Math.floor(Math.random() * 100),
+            isSuspended: false,
+            activityHistory: ['Se unió al sistema', 'Registrado automáticamente por búsqueda del Admin']
+          };
+
+          setSimulatedUsers(prev => {
+            if (prev.some(u => u.name.toLowerCase() === newUserName.toLowerCase() || u.id.toLowerCase() === newUserId.toLowerCase())) {
+              return prev;
+            }
+            return [...prev, newUser];
+          });
+          onAddNotification(`Personaje "${newUserName}" creado automáticamente`, "success");
+        }
+      }, 600); // 600ms debounce to wait for user to finish typing
+
+      return () => clearTimeout(handler);
+    }
+  }, [searchQuery, user.name, user.uniqueId, onAddNotification]);
 
   useEffect(() => {
     localStorage.setItem('asl_movement_logs', JSON.stringify(movementLogs));
@@ -720,6 +823,7 @@ export default function AdminPanel({
                 { id: 'events', label: 'Eventos', icon: Calendar },
                 { id: 'labs', label: 'Laboratorios', icon: Activity },
                 { id: 'config', label: 'Sistema', icon: Settings },
+                { id: 'bot', label: 'Bot Auto-Admin', icon: Cpu },
               ].map((tab) => {
                 const Icon = tab.icon;
                 const isSelected = activeTab === tab.id;
@@ -1744,6 +1848,125 @@ export default function AdminPanel({
                         ) : (
                           liveLogs.map((log, i) => (
                             <div key={i} className="border-l border-cyan-500/20 pl-1 py-0.5 leading-tight">{log}</div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+
+                {activeTab === 'bot' && (
+                  <motion.div
+                    key="tab-bot"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0 }}
+                    className="space-y-4"
+                  >
+                    <div className="bg-white/[0.01] border border-white/5 p-4 rounded-2xl space-y-4">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <h4 className="text-[10px] font-black text-white uppercase tracking-wider">INTELIGENCIA ARTIFICIAL DE SOPORTE AUTO-ADMIN</h4>
+                          <p className="text-[7px] text-gray-500 font-mono uppercase tracking-widest mt-0.5">Controlador Central de Automatización del Portal</p>
+                        </div>
+                        <button
+                          onClick={() => {
+                            sounds.playClick();
+                            setBotSettings((prev: any) => ({ ...prev, isActive: !prev.isActive }));
+                            onAddNotification(botSettings.isActive ? "Bot Auto-Admin desactivado" : "Bot Auto-Admin activado y calibrado", "info");
+                          }}
+                          className={`px-3 py-1.5 rounded-xl font-sans font-black text-[9px] tracking-wider border cursor-pointer uppercase flex items-center gap-1 transition-all duration-300 ${
+                            botSettings.isActive
+                              ? 'bg-cyan-500 text-black border-cyan-400 shadow-[0_0_10px_rgba(6,182,212,0.3)]'
+                              : 'bg-white/5 border-white/10 text-gray-400 hover:text-white'
+                          }`}
+                        >
+                          <Cpu size={11} className={botSettings.isActive ? 'animate-spin' : ''} />
+                          <span>{botSettings.isActive ? 'ACTIVO' : 'INACTIVO'}</span>
+                        </button>
+                      </div>
+
+                      <div className="space-y-3 pt-2 border-t border-white/5">
+                        <div className="space-y-1">
+                          <label className="text-[8px] font-bold text-gray-400 uppercase block tracking-wider">Nombre del Bot Personalizado</label>
+                          <input
+                            type="text"
+                            maxLength={20}
+                            value={botSettings.botName}
+                            onChange={e => setBotSettings((prev: any) => ({ ...prev, botName: e.target.value }))}
+                            className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white focus:outline-none focus:border-cyan-500/50 font-mono"
+                            placeholder="Introduce nombre del bot"
+                          />
+                        </div>
+
+                        {/* Behavior Toggles */}
+                        <div className="space-y-2 pt-1.5">
+                          <span className="text-[8px] font-bold text-gray-500 uppercase block tracking-widest">Ajustes de Tareas del Bot</span>
+                          
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {[
+                              { key: 'autoMaintenance', label: 'Mantenimientos Automáticos', desc: 'Optimiza la memoria y libera registros de calibración cada 90s.' },
+                              { key: 'autoEvents', label: 'Creación de Eventos Diarios', desc: 'Calendariza nuevos desafíos y misiones de temporada en vivo.' },
+                              { key: 'autoSensitivity', label: 'Sensibilidades cada 30min', desc: 'Recalibra aleatoriamente las bases de calibración para jugadores.' },
+                              { key: 'autoGiveaway', label: 'Lluvia de Monedas (Giveaway)', desc: 'Envía monedas gratis aleatoriamente a bots y jugadores activos.' }
+                            ].map((item) => {
+                              const isEnabled = botSettings[item.key as keyof typeof botSettings];
+                              return (
+                                <div 
+                                  key={item.key}
+                                  onClick={() => {
+                                    sounds.playClick();
+                                    setBotSettings((prev: any) => ({ ...prev, [item.key]: !isEnabled }));
+                                  }}
+                                  className={`p-2.5 rounded-xl border transition-all cursor-pointer flex items-start justify-between gap-3 ${
+                                    isEnabled 
+                                      ? 'bg-cyan-500/[0.02] border-cyan-500/20' 
+                                      : 'bg-black/25 border-white/5 hover:border-white/10'
+                                  }`}
+                                >
+                                  <div className="space-y-0.5">
+                                    <span className="text-[8.5px] font-bold text-white block uppercase leading-tight">{item.label}</span>
+                                    <span className="text-[7px] text-gray-500 block leading-snug">{item.desc}</span>
+                                  </div>
+                                  <div className={`p-1 rounded-md border text-[8px] font-black tracking-widest shrink-0 ${
+                                    isEnabled ? 'bg-cyan-500 text-black border-cyan-400' : 'bg-white/5 border-transparent text-gray-600'
+                                  }`}>
+                                    {isEnabled ? 'ON' : 'OFF'}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Bot Console Output */}
+                    <div className="p-4 bg-black/40 border border-white/5 rounded-2xl flex flex-col h-[280px]">
+                      <div className="flex justify-between items-center mb-2 shrink-0">
+                        <span className="text-[8px] font-mono text-cyan-400 font-black tracking-widest uppercase flex items-center gap-1.5">
+                          <span className={`w-1.5 h-1.5 rounded-full bg-cyan-400 ${botSettings.isActive ? 'animate-ping' : ''}`}></span>
+                          CONSOLA DE ACTIVIDADES DEL BOT ({botSettings.botName.toUpperCase()})
+                        </span>
+                        <button 
+                          onClick={() => {
+                            sounds.playError();
+                            localStorage.setItem('asl_admin_bot_logs', JSON.stringify([]));
+                            setBotLogs([]);
+                            onAddNotification("Consola del Bot vaciada", "info");
+                          }}
+                          className="text-[7.5px] text-cyan-400 hover:underline flex items-center gap-0.5 cursor-pointer uppercase font-bold"
+                        >
+                          <RefreshCw size={8} /> Limpiar Historial
+                        </button>
+                      </div>
+
+                      <div className="flex-1 overflow-y-auto space-y-1 font-mono text-[7.5px] text-cyan-500/80 pr-1">
+                        {botLogs.length === 0 ? (
+                          <div className="text-gray-600 italic uppercase">Esperando que el bot ejecute tareas en segundo plano (Ciclos de 45 segundos)...</div>
+                        ) : (
+                          botLogs.map((log, i) => (
+                            <div key={i} className="border-l border-cyan-500/20 pl-1 py-0.5 leading-tight uppercase font-mono">{log}</div>
                           ))
                         )}
                       </div>
