@@ -1,0 +1,6 @@
+{
+  "name": "ALIAN SENSE LAB",
+  "description": "Laboratorio premium de generación de sensibilidades de alta precisión, velocidad y configuraciones optimizadas para dispositivos móviles.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
